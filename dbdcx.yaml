@@ -1,0 +1,346 @@
+name: yaml
+title: YAML
+description: >
+  Reads YAML files into tables, with the types of their columns inferred, and queries YAML texts: extracts values by
+  path, converts YAML to JSON and back, and formats it. A port of the yaml extension of DuckDB by Teague Sterling. The
+  files are external sources: the database reads them with its own credentials.
+version: 0.0.1
+logo:
+  light_theme: logo.svg
+  dark_theme: logo-dark.svg
+
+functions:
+  - name: read_yaml
+    kind: table
+    description: >
+      The rows of YAML files: a document, or an item of a sequence at the root, is a row, and the keys of its map are
+      the columns, whose types are inferred from a sample of the rows. Arguments after the source can be left out.
+    parameters:
+      - name: source
+        kind: external_source
+      - name: auto_detect
+        type: bool
+        optional: true
+      - name: columns
+        type: varchar
+        optional: true
+      - name: records
+        type: varchar
+        optional: true
+      - name: multi_document
+        type: varchar
+        optional: true
+      - name: expand_root_sequence
+        type: bool
+        optional: true
+      - name: ignore_errors
+        type: bool
+        optional: true
+      - name: compression
+        type: varchar
+        optional: true
+      - name: maximum_object_size
+        type: bigint
+        optional: true
+      - name: strip_document_suffixes
+        type: bool
+        optional: true
+      - name: frontmatter_as_columns
+        type: bool
+        optional: true
+      - name: list_column_name
+        type: varchar
+        optional: true
+      - name: sample_size
+        type: bigint
+        optional: true
+      - name: maximum_sample_files
+        type: bigint
+        optional: true
+
+  - name: read_yaml_objects
+    kind: table
+    description: >
+      Each document of YAML files as one value, in the column yaml, whose type is inferred: JSON for maps.
+    parameters:
+      - name: source
+        kind: external_source
+      - name: auto_detect
+        type: bool
+        optional: true
+      - name: ignore_errors
+        type: bool
+        optional: true
+      - name: compression
+        type: varchar
+        optional: true
+      - name: maximum_object_size
+        type: bigint
+        optional: true
+      - name: multi_document
+        type: varchar
+        optional: true
+      - name: sample_size
+        type: bigint
+        optional: true
+      - name: maximum_sample_files
+        type: bigint
+        optional: true
+      - name: strip_document_suffixes
+        type: bool
+        optional: true
+
+  - name: read_yaml_frontmatter
+    kind: table
+    description: >
+      The YAML frontmatter of text files such as Markdown, between --- lines at their start: a row for each file, with
+      a column for each key, or the frontmatter as YAML, and optionally the file name and the content after it.
+    parameters:
+      - name: source
+        kind: external_source
+      - name: as_yaml_objects
+        type: bool
+        optional: true
+      - name: content
+        type: bool
+        optional: true
+      - name: filename
+        type: bool
+        optional: true
+
+  - name: parse_yaml
+    kind: table
+    description: The rows of a YAML text, as read_yaml reads those of a file.
+    parameters:
+      - name: yaml_string
+        type: varchar
+      - name: multi_document
+        type: varchar
+        optional: true
+      - name: expand_root_sequence
+        type: bool
+        optional: true
+
+  - name: yaml_each
+    kind: table
+    description: The entries of a YAML map as rows, with the columns key and value, the value as YAML.
+    parameters:
+      - name: yaml
+        type: varchar
+
+  - name: yaml_array_elements
+    kind: table
+    description: The items of a YAML sequence as rows, in the column value, as YAML.
+    parameters:
+      - name: yaml
+        type: varchar
+
+  - name: yaml
+    kind: scalar
+    description: The text, which must be valid YAML; an error otherwise.
+    parameters:
+      - name: yaml_str
+        type: varchar
+    returns: varchar
+
+  - name: yaml_valid
+    kind: scalar
+    description: Whether a text is YAML with at least one document.
+    parameters:
+      - name: yaml
+        type: varchar
+    returns: bool
+
+  - name: yaml_type
+    kind: scalar
+    description: "object, array, scalar or null: the type of the document, or of the value at a path such as $.a[0]."
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+        optional: true
+    returns: varchar
+
+  - name: yaml_extract
+    kind: scalar
+    description: The value at a path, such as $.a.b[0], as YAML in the flow style; NULL if the path does not exist.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: varchar
+
+  - name: yaml_extract_path
+    kind: scalar
+    description: The same as yaml_extract.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: varchar
+
+  - name: yaml_extract_string
+    kind: scalar
+    description: >
+      The value at a path as text: a scalar as it is written, a map or a sequence as YAML; NULL for a null or a path
+      that does not exist.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: varchar
+
+  - name: yaml_extract_path_text
+    kind: scalar
+    description: The same as yaml_extract_string.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: varchar
+
+  - name: yaml_value
+    kind: scalar
+    description: The scalar at a path as text; NULL for a map, a sequence or a null.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: varchar
+
+  - name: yaml_exists
+    kind: scalar
+    description: Whether a path exists in the YAML.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+    returns: bool
+
+  - name: yaml_keys
+    kind: scalar
+    description: The keys of a map, of the document or at a path; NULL if it is no map.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+        optional: true
+    returns:
+      name: array
+      element: varchar
+
+  - name: yaml_array_length
+    kind: scalar
+    description: The number of items of a sequence, of the document or at a path; NULL if it is no sequence.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: path
+        type: varchar
+        optional: true
+    returns: bigint
+
+  - name: yaml_structure
+    kind: scalar
+    description: The structure of the YAML as JSON, with the types of the values, e.g. {"a":"UBIGINT","b":["VARCHAR"]}.
+    parameters:
+      - name: yaml
+        type: varchar
+    returns: json
+
+  - name: yaml_contains
+    kind: scalar
+    description: >
+      Whether the first YAML contains the second: a map its entries, a sequence its items, a scalar an equal one.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: needle
+        type: varchar
+    returns: bool
+
+  - name: yaml_merge_patch
+    kind: scalar
+    description: The first YAML with the second merged into it, as JSON Merge Patch does; a null removes a key.
+    parameters:
+      - name: target
+        type: varchar
+      - name: patch
+        type: varchar
+    returns: varchar
+
+  - name: yaml_to_json
+    kind: scalar
+    description: The YAML as JSON; several documents are an array.
+    parameters:
+      - name: yaml
+        type: varchar
+    returns: json
+
+  - name: json_to_yaml
+    kind: scalar
+    description: JSON as YAML in the flow style, what value_to_yaml of DuckDB returns for a JSON value.
+    parameters:
+      - name: json
+        type: json
+    returns: varchar
+
+  - name: format_yaml
+    kind: scalar
+    description: >
+      The YAML in the flow or the block style: format_yaml(yaml, style, multiline, indent), with the style flow or
+      block, multiline strings auto, literal or quoted, and an indentation of 1 to 10.
+    parameters:
+      - name: yaml
+        type: varchar
+      - name: style
+        type: varchar
+        optional: true
+      - name: multiline
+        type: varchar
+        optional: true
+      - name: indent
+        type: bigint
+        optional: true
+    returns: varchar
+
+examples:
+  - title: Read YAML files
+    description: Reads the YAML files of a directory on S3, one row for each document or item of a root sequence.
+    function: read_yaml
+    statements:
+      - |
+        SELECT *
+        FROM read_yaml(s3_location('s3://bucket/configs/'))
+
+  - title: Read the frontmatter of Markdown files
+    description: Reads the title and the tags of blog posts, with the path of each file, which the fourth argument adds.
+    function: read_yaml_frontmatter
+    statements:
+      - |
+        SELECT filename, title, tags
+        FROM read_yaml_frontmatter(s3_location('s3://bucket/posts/'), false, false, true)
+
+  - title: Extract values from YAML
+    description: Extracts a text and a nested value from a YAML column.
+    function: yaml_extract_string
+    statements:
+      - |
+        SELECT yaml_extract_string(config, '$.server.host') AS host,
+               yaml_extract(config, '$.features') AS features
+        FROM (VALUES ('server: {host: db1, port: 5432}' || chr(10) || 'features: [logging, metrics]')) AS t(config)
+
+  - title: Convert YAML to JSON
+    description: Converts YAML texts to JSON.
+    function: yaml_to_json
+    statements:
+      - |
+        SELECT yaml_to_json('name: Alice' || chr(10) || 'age: 30')

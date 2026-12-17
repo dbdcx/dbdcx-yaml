@@ -1,0 +1,100 @@
+load("@dbdcx//bazel:defs.bzl", "clippy_test", "dbdcx_browser_test", "dbdcx_rust", "rustfmt_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+exports_files([
+    "Cargo.lock",
+    "rustfmt.toml",
+])
+
+DEPS = [
+    "@crates//:flate2",
+    "@crates//:ruzstd",
+    "@crates//:serde",
+    "@crates//:serde_json",
+    "@crates//:yaml-rust2",
+]
+
+# The extension: yaml.wasm
+dbdcx_rust(
+    name = "yaml",
+    srcs = glob(["src/**/*.rs"]),
+    # A file and its tree stay in memory, about 7 times the size of the file. Hosts can give less
+    max_memory_bytes = 512 * 1024 * 1024,
+    deps = DEPS,
+)
+
+# The compiled extension on dbdcx-driver: the files of read_yaml, read_yaml_objects and read_yaml_frontmatter
+rust_test(
+    name = "read_test",
+    srcs = [
+        "tests/files.rs",
+        "tests/read.rs",
+    ],
+    crate_root = "tests/read.rs",
+    data = [":yaml"],
+    env = {"YAML_WASM": "$(rootpath :yaml)"},
+    deps = [
+        "@crates//:flate2",
+        "@crates//:ruzstd",
+        "@dbdcx//packages/dbdcx-driver:dbdcx_driver",
+        "@dbdcx//packages/dbdcx-rust:dbdcx",
+    ],
+)
+
+# The compiled extension on dbdcx-driver: the scalar functions, parse_yaml, yaml_each and yaml_array_elements
+rust_test(
+    name = "functions_test",
+    srcs = ["tests/functions.rs"],
+    data = [":yaml"],
+    env = {"YAML_WASM": "$(rootpath :yaml)"},
+    deps = [
+        "@dbdcx//packages/dbdcx-driver:dbdcx_driver",
+        "@dbdcx//packages/dbdcx-rust:dbdcx",
+    ],
+)
+
+# Serves files to the browser tests
+rust_binary(
+    name = "server",
+    testonly = True,
+    srcs = [
+        "tests/files.rs",
+        "tests/server.rs",
+    ],
+    crate_root = "tests/server.rs",
+)
+
+# The extension in browsers: browser_test_chromium, browser_test_firefox and browser_test_webkit
+dbdcx_browser_test(
+    name = "browser_test",
+    srcs = ["tests/browser.mjs"],
+    extension = ":yaml",
+    server = ":server",
+)
+
+# Not the default `**`, which follows the bazel-* links at the root
+rustfmt_test(srcs = glob([
+    "src/**/*.rs",
+    "tests/**/*.rs",
+]))
+
+# The sources as a native library, only for the unit tests and clippy
+rust_library(
+    name = "yaml_native",
+    testonly = True,
+    srcs = glob(["src/**/*.rs"]),
+    deps = DEPS + ["@dbdcx//packages/dbdcx-rust:dbdcx"],
+)
+
+rust_test(
+    name = "unit_test",
+    crate = ":yaml_native",
+)
+
+clippy_test(deps = [
+    ":functions_test",
+    ":read_test",
+    ":server",
+    ":unit_test",
+    ":yaml_native",
+])

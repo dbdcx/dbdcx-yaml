@@ -1,0 +1,68 @@
+// The table functions in a browser: the extension runs on the browser test host of the SDK, each instance in a Web
+// Worker. The test loads the files of the native tests (tests/files.rs) and passes them as external sources.
+
+export default ({ run, server, assert, assertEqual }) => {
+    const load = async path => {
+        const response = await fetch(`${server}/${path}`);
+        return { path, content: new Uint8Array(await response.arrayBuffer()) };
+    };
+    const read = async (name, files, ...args) =>
+        run({ name, arguments: [await Promise.all(files.map(load)), ...args] });
+
+    describe('read_yaml', () => {
+        it('reads the rows of a file', async () => {
+            const result = await read('read_yaml', ['simple.yaml']);
+            assertEqual(result.columns, ['name', 'age', 'is_active'], 'the columns are known when the query is planned');
+            assertEqual(result.rows, [['John', '30', 'true']], 'the rows');
+            assertEqual(result.liveExternalSources, 0, 'the extension dropped every reader');
+        });
+
+        it('reads several files, also without random access', async () => {
+            const files = await Promise.all(['multi_basic.yaml', 'sequence_basic.yaml'].map(load));
+            files[1] = { ...files[1], sequential: true };
+            const { columns, rows } = await run({ name: 'read_yaml', arguments: [files] });
+            assertEqual(columns, ['id', 'name', 'age'], 'the columns of both');
+            const names = rows.map(([, name]) => name).sort();
+            assertEqual(names, ['Bob', 'Bob', 'Jane', 'Jane', 'John', 'John'], 'the rows of both');
+        });
+
+        it('takes options as text', async () => {
+            const { rows } = await read('read_yaml', ['records_nested.yaml'], 'true', '', 'data.items');
+            assertEqual(rows, [['1', 'first'], ['2', 'second'], ['3', 'third']], 'the records');
+        });
+
+        it('reports errors', async () => {
+            const error = await read('read_yaml', ['invalid.yaml']).then(
+                () => 'no error',
+                e => e.message,
+            );
+            assert(error.includes('Error parsing YAML file'), error);
+        });
+    });
+
+    describe('read_yaml_frontmatter', () => {
+        it('reads the frontmatter of Markdown files', async () => {
+            const posts = ['frontmatter/post1.md', 'frontmatter/post2.md', 'frontmatter/post3.md'];
+            const { columns, rows } = await read('read_yaml_frontmatter', posts);
+            const titles = rows.map(row => row[columns.indexOf('title')]).sort();
+            assertEqual(titles, ['My First Blog Post', 'Second Post', 'Third Post'], 'a row for each file');
+            const category = rows.map(row => row[columns.indexOf('category')]);
+            assert(category.includes('tutorials') && category.filter(c => c === null).length === 2, 'jagged keys');
+        });
+    });
+
+    describe('parse_yaml', () => {
+        it('parses a text', async () => {
+            const result = await run({ name: 'parse_yaml', arguments: ['- name: Alice\n  score: 95\n- name: Bob\n  score: 87'] });
+            assertEqual(result.columns, ['name', 'score'], 'the columns');
+            assertEqual(result.rows, [['Alice', '95'], ['Bob', '87']], 'the rows');
+        });
+
+        it('unnests maps and sequences', async () => {
+            const each = await run({ name: 'yaml_each', arguments: ['{a: 1, b: [x, y], c: "2"}'] });
+            assertEqual(each.rows, [['a', '1'], ['b', '[x, y]'], ['c', '"2"']], 'the entries');
+            const elements = await run({ name: 'yaml_array_elements', arguments: ['[1, {k: v}]'] });
+            assertEqual(elements.rows, [['1'], ['{k: v}']], 'the items');
+        });
+    });
+};
