@@ -343,4 +343,4 @@ examples:
     function: yaml_to_json
     statements:
       - |
-        SELECT yaml_to_json('name: Alice' || chr(10) || 'age: 30')
+        SELECT yaml_to_json('name: Grace' || chr(10) || 'age: 30')
