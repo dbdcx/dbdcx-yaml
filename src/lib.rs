@@ -181,7 +181,7 @@ struct ParseYaml;
 
 impl ParseYaml {
     fn text(metadata: &Metadata) -> Result<String, Error> {
-        let arguments = Arguments::new(metadata, "parse_yaml", read::PARSE_YAML)?;
+        let arguments = Arguments::new(metadata, read::PARSE_YAML);
         arguments
             .string("yaml_string")?
             .ok_or_else(|| Error::new("parse_yaml input cannot be NULL"))
@@ -316,7 +316,7 @@ impl Unnest {
     fn rows(metadata: &Metadata) -> Result<Vec<Vec<Node>>, Error> {
         let each = Self::is_each(metadata);
         let name = metadata.name().to_owned();
-        let arguments = Arguments::new(metadata, &name, &["yaml"])?;
+        let arguments = Arguments::new(metadata, &["yaml"]);
         let Some(text) = arguments.string("yaml")? else {
             return Ok(vec![]);
         };

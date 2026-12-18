@@ -3,7 +3,6 @@
 //! src/yaml_scalar_functions.cpp and src/yaml_unnest_functions.cpp of duckdb_yaml (MIT License, Copyright (c) 2024-2026
 //! Teague Sterling).
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -11,7 +10,7 @@ use std::sync::Arc;
 use dbdcx::Error;
 use dbdcx::arrow_array::builder::{BooleanBuilder, Int64Builder, ListBuilder, StringBuilder};
 use dbdcx::arrow_array::cast::AsArray;
-use dbdcx::arrow_array::types::{Int16Type, Int32Type, Int64Type};
+use dbdcx::arrow_array::types::Int64Type;
 use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch};
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::{DataType, Field, Schema};
@@ -43,12 +42,30 @@ pub enum Value {
     List(Vec<String>),
 }
 
-/// A scalar function of YAML texts. Its arguments are texts: NULL, or left out, is None.
+/// An argument in a row, in the type of its parameter: varchar or json, or bigint.
+#[derive(Clone, Copy, Debug)]
+pub enum Argument<'a> {
+    Null,
+    Text(&'a str),
+    Integer(i64),
+}
+
+impl<'a> Argument<'a> {
+    /// The text; None for NULL.
+    pub fn text(self) -> Option<&'a str> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// A scalar function of YAML texts, with an argument for each parameter.
 pub trait Yaml: 'static {
     const NAME: &'static str;
     const RESULT: Kind;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error>;
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error>;
 }
 
 /// The evaluator of a [`Yaml`] function.
@@ -80,13 +97,12 @@ impl<F: Yaml> ScalarFunction for Evaluator<F> {
     async fn evaluate(&mut self, batch: &RecordBatch, cx: &mut Reporter) -> Result<ArrayRef, Error> {
         let columns = self.arguments.columns(batch)?;
         let mut results = Results::new(F::RESULT, batch.num_rows());
-        let mut texts = Vec::with_capacity(columns.len());
+        let mut arguments = Vec::with_capacity(columns.len());
         for row in 0..batch.num_rows() {
-            texts.clear();
+            arguments.clear();
             for column in &columns {
-                texts.push(text(column, row)?);
+                arguments.push(argument(column, row)?);
             }
-            let arguments: Vec<Option<&str>> = texts.iter().map(|text| text.as_deref()).collect();
             results.push(F::evaluate(&arguments)?)?;
             if row % 1024 == 1023 && cx.should_yield() {
                 cx.yield_now().await;
@@ -102,10 +118,10 @@ fn element() -> Field {
 
 /// Where the arguments of a call are: columns of the input batches, or constants in the metadata.
 struct Arguments {
-    arguments: Vec<Argument>,
+    sources: Vec<Source>,
 }
 
-enum Argument {
+enum Source {
     Input(usize),
     Constant(ArrayRef),
 }
@@ -117,55 +133,51 @@ impl Arguments {
             .scalar_arguments()
             .map(|values| read_batch(values.bytes()))
             .transpose()?;
-        let mut arguments = vec![];
+        let mut sources = vec![];
         for (position, argument) in root.arguments().unwrap_or_default().iter().enumerate() {
             let invalid = |problem: &str| Error::new(format!("argument {} {problem}", position + 1));
             let argument = argument
                 .data_as_scalar_argument()
                 .ok_or_else(|| invalid("is not a scalar"))?;
-            arguments.push(match argument.source() {
-                ArgumentSource::Input => Argument::Input(argument.field_index() as usize),
+            sources.push(match argument.source() {
+                ArgumentSource::Input => Source::Input(argument.field_index() as usize),
                 _ if !argument.value_available() => return Err(invalid("is not known")),
                 _ => {
                     let column = constants
                         .as_ref()
                         .and_then(|values| values.columns().get(argument.field() as usize));
-                    Argument::Constant(column.ok_or_else(|| invalid("has no value"))?.clone())
+                    Source::Constant(column.ok_or_else(|| invalid("has no value"))?.clone())
                 }
             });
         }
-        Ok(Self { arguments })
+        Ok(Self { sources })
     }
 
     /// The column of each argument for a batch; a constant has one row.
     fn columns(&self, batch: &RecordBatch) -> Result<Vec<(ArrayRef, bool)>, Error> {
-        let column = |argument: &Argument| match argument {
-            Argument::Input(index) => batch
+        let column = |source: &Source| match source {
+            Source::Input(index) => batch
                 .columns()
                 .get(*index)
                 .map(|column| (column.clone(), false))
                 .ok_or_else(|| Error::new("an argument is missing in the input")),
-            Argument::Constant(column) => Ok((column.clone(), true)),
+            Source::Constant(column) => Ok((column.clone(), true)),
         };
-        self.arguments.iter().map(column).collect()
+        self.sources.iter().map(column).collect()
     }
 }
 
-/// The value of an argument in a row as text; None for NULL.
-fn text((column, constant): &(ArrayRef, bool), row: usize) -> Result<Option<Cow<'_, str>>, Error> {
+/// The value of an argument in a row.
+fn argument((column, constant): &(ArrayRef, bool), row: usize) -> Result<Argument<'_>, Error> {
     let row = if *constant { 0 } else { row };
-    if column.is_empty() || column.is_null(row) {
-        return Ok(None);
+    if column.is_null(row) {
+        return Ok(Argument::Null);
     }
-    Ok(Some(match column.data_type() {
-        DataType::Utf8 => Cow::Borrowed(column.as_string::<i32>().value(row)),
-        DataType::LargeUtf8 => Cow::Borrowed(column.as_string::<i64>().value(row)),
-        DataType::Utf8View => Cow::Borrowed(column.as_string_view().value(row)),
-        DataType::Int16 => Cow::Owned(column.as_primitive::<Int16Type>().value(row).to_string()),
-        DataType::Int32 => Cow::Owned(column.as_primitive::<Int32Type>().value(row).to_string()),
-        DataType::Int64 => Cow::Owned(column.as_primitive::<Int64Type>().value(row).to_string()),
+    Ok(match column.data_type() {
+        DataType::Utf8 => Argument::Text(column.as_string::<i32>().value(row)),
+        DataType::Int64 => Argument::Integer(column.as_primitive::<Int64Type>().value(row)),
         other => return Err(Error::new(format!("an argument has the type {other}"))),
-    }))
+    })
 }
 
 /// The results of a batch.
@@ -244,8 +256,8 @@ impl Yaml for YamlValid {
     const NAME: &'static str = "yaml_valid";
     const RESULT: Kind = Kind::Bool;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        Ok(match arguments[0] {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        Ok(match arguments[0].text() {
             None => Value::Null,
             Some(text) => Value::Bool(node::is_valid(text)),
         })
@@ -259,8 +271,8 @@ impl Yaml for YamlFunction {
     const NAME: &'static str = "yaml";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0] else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         node::check_size(text, Self::NAME)?;
@@ -276,15 +288,15 @@ impl Yaml for YamlType {
     const NAME: &'static str = "yaml_type";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0] else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
             return Ok(Value::Text("null".into()));
         }
         let document = parse::<Self>(text)?;
-        let node = at_path::<Self>(&document, arguments.get(1).copied().flatten())?;
+        let node = at_path::<Self>(&document, arguments[1].text())?;
         Ok(node.map_or(Value::Null, |node| Value::Text(node.type_name().into())))
     }
 }
@@ -296,8 +308,8 @@ impl Yaml for YamlExtract {
     const NAME: &'static str = "yaml_extract";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(text), Some(path)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(text), Some(path)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
@@ -316,8 +328,8 @@ impl Yaml for YamlExtractString {
     const NAME: &'static str = "yaml_extract_string";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(text), Some(path)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(text), Some(path)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
@@ -340,8 +352,8 @@ impl Yaml for YamlValue {
     const NAME: &'static str = "yaml_value";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(text), Some(path)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(text), Some(path)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
@@ -362,8 +374,8 @@ impl Yaml for YamlExists {
     const NAME: &'static str = "yaml_exists";
     const RESULT: Kind = Kind::Bool;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(text), Some(path)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(text), Some(path)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
@@ -381,12 +393,12 @@ impl Yaml for YamlKeys {
     const NAME: &'static str = "yaml_keys";
     const RESULT: Kind = Kind::VarcharList;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0].filter(|text| !text.is_empty()) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text().filter(|text| !text.is_empty()) else {
             return Ok(Value::Null);
         };
         let document = parse::<Self>(text)?;
-        Ok(match at_path::<Self>(&document, arguments.get(1).copied().flatten())? {
+        Ok(match at_path::<Self>(&document, arguments[1].text())? {
             Some(Node::Map(entries)) => Value::List(entries.iter().map(|(key, _)| key.key().to_owned()).collect()),
             _ => Value::Null,
         })
@@ -400,12 +412,12 @@ impl Yaml for YamlArrayLength {
     const NAME: &'static str = "yaml_array_length";
     const RESULT: Kind = Kind::BigInt;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0].filter(|text| !text.is_empty()) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text().filter(|text| !text.is_empty()) else {
             return Ok(Value::Null);
         };
         let document = parse::<Self>(text)?;
-        Ok(match at_path::<Self>(&document, arguments.get(1).copied().flatten())? {
+        Ok(match at_path::<Self>(&document, arguments[1].text())? {
             Some(Node::Seq(items)) => Value::Int(items.len() as i64),
             _ => Value::Null,
         })
@@ -419,8 +431,8 @@ impl Yaml for YamlToJson {
     const NAME: &'static str = "yaml_to_json";
     const RESULT: Kind = Kind::Json;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0] else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         node::check_size(text, Self::NAME)?;
@@ -436,8 +448,8 @@ impl Yaml for JsonToYaml {
     const NAME: &'static str = "json_to_yaml";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0] else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         node::check_size(text, Self::NAME)?;
@@ -453,9 +465,8 @@ impl Yaml for FormatYaml {
     const NAME: &'static str = "format_yaml";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let argument = |position: usize| arguments.get(position).copied().flatten();
-        let style = match argument(1).map(str::to_lowercase).as_deref() {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let style = match arguments[1].text().map(str::to_lowercase).as_deref() {
             None | Some("flow") => Style::Flow,
             Some("block") => Style::Block,
             Some(other) => {
@@ -464,7 +475,7 @@ impl Yaml for FormatYaml {
                 )));
             }
         };
-        let multiline = match argument(2).map(str::to_lowercase).as_deref() {
+        let multiline = match arguments[2].text().map(str::to_lowercase).as_deref() {
             None | Some("auto") => Multiline::Auto,
             Some("literal") => Multiline::Literal,
             Some("quoted") => Multiline::Quoted,
@@ -474,23 +485,16 @@ impl Yaml for FormatYaml {
                 )));
             }
         };
-        let indent = match argument(3) {
-            None => 2,
-            Some(text) => match text.trim().parse::<i64>() {
-                Ok(indent @ 1..=10) => indent as usize,
-                Ok(indent) => {
-                    return Err(Error::new(format!(
-                        "Invalid YAML indent '{indent}'. Must be between 1 and 10."
-                    )));
-                }
-                Err(_) => {
-                    return Err(Error::new(format!(
-                        "Invalid YAML indent '{text}'. Must be an integer between 1 and 10."
-                    )));
-                }
-            },
+        let indent = match arguments[3] {
+            Argument::Integer(indent @ 1..=10) => indent as usize,
+            Argument::Integer(indent) => {
+                return Err(Error::new(format!(
+                    "Invalid YAML indent '{indent}'. Must be between 1 and 10."
+                )));
+            }
+            _ => 2,
         };
-        let Some(text) = arguments[0] else {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         let document = parse::<Self>(text)?;
@@ -505,8 +509,8 @@ impl Yaml for YamlStructure {
     const NAME: &'static str = "yaml_structure";
     const RESULT: Kind = Kind::Json;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let Some(text) = arguments[0] else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let Some(text) = arguments[0].text() else {
             return Ok(Value::Null);
         };
         if text.is_empty() {
@@ -576,8 +580,8 @@ impl Yaml for YamlContains {
     const NAME: &'static str = "yaml_contains";
     const RESULT: Kind = Kind::Bool;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(haystack), Some(needle)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(haystack), Some(needle)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         node::check_size(haystack, Self::NAME)?;
@@ -616,8 +620,8 @@ impl Yaml for YamlMergePatch {
     const NAME: &'static str = "yaml_merge_patch";
     const RESULT: Kind = Kind::Varchar;
 
-    fn evaluate(arguments: &[Option<&str>]) -> Result<Value, Error> {
-        let (Some(target), Some(patch)) = (arguments[0], arguments[1]) else {
+    fn evaluate(arguments: &[Argument]) -> Result<Value, Error> {
+        let (Some(target), Some(patch)) = (arguments[0].text(), arguments[1].text()) else {
             return Ok(Value::Null);
         };
         let target = parse::<Self>(target)?;
@@ -652,8 +656,15 @@ fn merge_patch(target: &Node, patch: &Node) -> Node {
 mod tests {
     use super::*;
 
+    fn texts<'a>(values: &[Option<&'a str>]) -> Vec<Argument<'a>> {
+        values
+            .iter()
+            .map(|value| value.map_or(Argument::Null, Argument::Text))
+            .collect()
+    }
+
     fn run<F: Yaml>(arguments: &[Option<&str>]) -> Value {
-        F::evaluate(arguments).unwrap()
+        F::evaluate(&texts(arguments)).unwrap()
     }
 
     fn text(value: &str) -> Value {
@@ -688,14 +699,20 @@ mod tests {
 
     #[test]
     fn format_yaml_checks_its_options() {
-        let format = |arguments: &[Option<&str>]| FormatYaml::evaluate(arguments);
-        assert_eq!(format(&[Some("{a: 1}"), Some("block")]).unwrap(), text("a: 1"));
-        let error = format(&[Some("{a: 1}"), Some("invalid")]).unwrap_err();
+        let format = |yaml, style, multiline, indent| {
+            let mut arguments = texts(&[Some(yaml), style, multiline]);
+            arguments.push(indent);
+            FormatYaml::evaluate(&arguments)
+        };
+        let block = format("{a: 1}", Some("block"), None, Argument::Null);
+        assert_eq!(block.unwrap(), text("a: 1"));
+        let error = format("{a: 1}", Some("invalid"), None, Argument::Null).unwrap_err();
         assert_eq!(
             error.0,
             "Invalid YAML style 'invalid'. Valid options are 'flow' or 'block'."
         );
-        assert!(format(&[Some("a"), None, None, Some("11")]).is_err());
-        assert!(format(&[Some("a"), None, Some("folded")]).is_err());
+        let error = format("a", None, None, Argument::Integer(11)).unwrap_err();
+        assert_eq!(error.0, "Invalid YAML indent '11'. Must be between 1 and 10.");
+        assert!(format("a", None, Some("folded"), Argument::Null).is_err());
     }
 }

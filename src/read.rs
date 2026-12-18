@@ -79,14 +79,13 @@ pub enum Mode {
 impl Mode {
     fn parse(text: &str) -> Result<Self, Error> {
         Ok(match text.to_lowercase().as_str() {
-            "true" | "rows" => Self::Rows,
-            "false" | "first" => Self::First,
+            "rows" => Self::Rows,
+            "first" => Self::First,
             "frontmatter" => Self::Frontmatter,
             "list" => Self::List,
             other => {
                 return Err(Error::new(format!(
-                    "Invalid multi_document mode '{other}'. Valid values are: true, false, 'rows', 'first', \
-                     'frontmatter', 'list'"
+                    "Invalid multi_document mode '{other}'. Valid values are: 'rows', 'first', 'frontmatter', 'list'"
                 )));
             }
         })
@@ -120,7 +119,7 @@ impl Options {
             Function::ParseYaml => PARSE_YAML,
         };
         let name = function.name();
-        let arguments = Arguments::new(metadata, name, parameters)?;
+        let arguments = Arguments::new(metadata, parameters);
         let has = |parameter: &str| parameters.contains(&parameter);
         let bool = |parameter: &str, default: bool| match has(parameter) {
             true => Ok::<_, Error>(arguments.bool(parameter)?.unwrap_or(default)),
@@ -130,8 +129,6 @@ impl Options {
             true => arguments.string(parameter),
             false => Ok(None),
         };
-        // An empty text is the default, as a host may pass no NULL for an argument before others
-        let string = |parameter: &str| Ok::<_, Error>(text(parameter)?.filter(|text| !text.is_empty()));
         let limit = |parameter: &str, default: u64| match has(parameter) {
             true => match arguments.integer(parameter)? {
                 None => Ok(default),
@@ -159,10 +156,10 @@ impl Options {
             sample_size: limit("sample_size", 20480)?,
             maximum_sample_files: limit("maximum_sample_files", 32)?,
         };
-        if let Some(mode) = string("multi_document")? {
+        if let Some(mode) = text("multi_document")? {
             options.mode = Mode::parse(&mode)?;
         }
-        if let Some(compression) = string("compression")? {
+        if let Some(compression) = text("compression")? {
             options.compression = Compression::parse(&compression)?;
         }
         if has("maximum_object_size")
@@ -187,7 +184,7 @@ impl Options {
             }
             options.list_column_name = name;
         }
-        if let Some(columns) = string("columns")? {
+        if let Some(columns) = text("columns")? {
             options.columns = declared_columns(&columns)?;
         }
         if function != Function::ReadYaml && matches!(options.mode, Mode::Frontmatter | Mode::List) {

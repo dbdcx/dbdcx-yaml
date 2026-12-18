@@ -26,9 +26,10 @@ The extension sends no HTTP requests and never sees the credentials.
 ## Arguments
 
 Arguments are positional, in the order of the tables below, as the manifest declares them. Hosts with named arguments
-take the names of DuckDB, e.g. `read_yaml(source, ignore_errors => true)`. An argument that is left out, NULL or an
-empty text has the default, but `records` and `list_column_name` must not be empty. A boolean or a number can also be a
-text, e.g. `'true'` or `'100'`.
+take the names of DuckDB, e.g. `read_yaml(source, ignore_errors => true)`. An argument that is left out or NULL has the
+default; `records` and `list_column_name` must not be empty. Arguments have the types of the tables, as the host binds
+them: a bool is `true` or `false` and a bigint a number, e.g. `read_yaml(source, false)` or `sample_size => 100`; text
+such as `'true'` or `'100'` is an error.
 
 ### read_yaml
 
@@ -38,7 +39,7 @@ text, e.g. `'true'` or `'100'`.
 | `auto_detect` | bool | true | Infer the types of the columns; false makes them Varchar |
 | `columns` | varchar | | Types of columns, as a YAML or JSON map, e.g. `{id: BIGINT, tags: "VARCHAR[]"}`. The others are inferred |
 | `records` | varchar | | A dotted path to a sequence of maps, e.g. `data.items`, whose maps are the rows |
-| `multi_document` | varchar | `rows` | `rows` or `true`: every document is a row. `first` or `false`: only the first one. `frontmatter`: the first document is metadata of the others. `list`: the documents of a file are one row |
+| `multi_document` | varchar | `rows` | `rows`: every document is a row. `first`: only the first one. `frontmatter`: the first document is metadata of the others. `list`: the documents of a file are one row |
 | `expand_root_sequence` | bool | true | The items of a sequence at the root are rows |
 | `ignore_errors` | bool | false | Skip files that cannot be read, keep the documents that parse alone, and read values that do not fit their column as NULL |
 | `compression` | varchar | `auto` | `auto` (by the extension of the path, `.gz` or `.zst`), `gzip`, `zstd` or `none` |
@@ -89,7 +90,8 @@ in the flow style. Their argument is a constant, as in upstream; NULL has no row
 
 ### Scalar functions
 
-YAML arguments are texts. The functions read the first document, yaml_to_json all of them. A NULL argument gives NULL.
+YAML arguments are texts, and so are `path`, `style` and `multiline`; `indent` is a bigint. The functions read the first
+document, yaml_to_json all of them. A NULL argument gives NULL.
 
 | Function | Result | |
 | --- | --- | --- |
@@ -107,7 +109,7 @@ YAML arguments are texts. The functions read the first document, yaml_to_json al
 | `yaml_merge_patch(target, patch)` | varchar | The target with the patch merged in, as JSON Merge Patch (RFC 7386) merges |
 | `yaml_to_json(yaml)` | json | The documents as JSON: one as it is, several as an array, none as `null` |
 | `json_to_yaml(json)` | varchar | JSON as YAML in the flow style, what `value_to_yaml` of upstream returns for a JSON value |
-| `format_yaml(yaml, style, multiline, indent)` | varchar | The YAML in the style `flow` (the default) or `block`, with multi-line strings `auto`, `literal` or `quoted`, indented by 1 to 10 |
+| `format_yaml(yaml, style, multiline, indent)` | varchar | The YAML in the style `flow` (the default) or `block`, with multi-line strings `auto`, `literal` or `quoted`, indented by a bigint from 1 to 10, 2 by default, e.g. `format_yaml(yaml, 'block', NULL, 4)` |
 
 The `path` of yaml_type, yaml_keys and yaml_array_length can be left out; NULL is the document too. A path starts with
 `$`, has keys after dots and indexes in brackets, e.g. `$.person.tags[0]`; quotes or a backslash keep a dot in a key,
@@ -164,6 +166,9 @@ Left out, because the contract or the manifest cannot express them:
 
 Behaves differently:
 
+- multi_document is a varchar, where upstream also takes a bool: upstream's `true` is `'rows'` here, `false` is
+  `'first'`. The texts `'true'` and `'false'` are errors.
+
 - An optional argument that is NULL is left out: `yaml_type(yaml, NULL)` is the type of the document, where upstream
   returns NULL.
 - format_yaml takes YAML text and writes it in another style, where upstream writes any value, so a text is a string
@@ -207,7 +212,11 @@ host of the SDK, with rustfmt and clippy. `bazel run @dbdcx//bazel:rustfmt` form
   those of the tests of upstream (`tests/files.rs`), and compressed ones that the test writes.
 - `functions_test` runs the scalar functions, parse_yaml, yaml_each and yaml_array_elements on `dbdcx-driver`.
 - `browser_test_chromium`, `browser_test_firefox` and `browser_test_webkit` pass the same files from a local server as
-  external sources. WebKit needs libraries of the system, see `install-webkit-libraries` in the SDK.
+  external sources, and run scalar functions on rows. WebKit needs libraries of the system, see
+  `install-webkit-libraries` in the SDK.
+
+Both test hosts bind the arguments of a call to the parameters of `dbdcx.yaml`, as a database does: a value converts to
+the type of its parameter as SQL converts it, and text where a bool or a bigint is declared is an error.
 
 The expected results are those of the tests of upstream, `test/sql`, with JSON for structs and SmallInt for TINYINT.
 

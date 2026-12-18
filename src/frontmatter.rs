@@ -22,7 +22,7 @@ pub struct Options {
 
 impl Options {
     pub fn new(metadata: &Metadata) -> Result<Self, Error> {
-        let arguments = Arguments::new(metadata, "read_yaml_frontmatter", READ_YAML_FRONTMATTER)?;
+        let arguments = Arguments::new(metadata, READ_YAML_FRONTMATTER);
         Ok(Self {
             as_yaml_objects: arguments.bool("as_yaml_objects")?.unwrap_or(false),
             content: arguments.bool("content")?.unwrap_or(false),

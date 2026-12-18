@@ -11,7 +11,7 @@ use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::{
     Date32Type, Float64Type, Int16Type, Int32Type, Int64Type, Time64MicrosecondType, TimestampMicrosecondType,
 };
-use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch, new_null_array};
+use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch};
 use dbdcx::arrow_schema::{DataType, Field, TimeUnit};
 use dbdcx_driver::{Argument, Call, Extension, ExternalSourceFile, Kind, Output, Result};
 use files::file;
@@ -82,7 +82,7 @@ impl Read {
                 Some(Text(text)) => Argument::Text(text.into()),
                 Some(Integer(value)) => Argument::Integer(value),
                 Some(Bool(value)) => Argument::Boolean(value),
-                None => Argument::Constant(new_null_array(&DataType::Utf8, 1)),
+                None => Argument::Null,
             });
         }
         call
@@ -251,7 +251,7 @@ fn documents_and_root_sequences_are_rows() {
     let table = Read::yaml(&["multi_basic.yaml"]).table();
     assert_eq!(table.rows(), [["1", "John"], ["2", "Jane"], ["3", "Bob"]]);
     let first = Read::yaml(&["multi_basic.yaml"])
-        .with(&[(MULTI_DOCUMENT, Text("false"))])
+        .with(&[(MULTI_DOCUMENT, Text("first"))])
         .table();
     assert_eq!(first.rows(), [["1", "John"]]);
     let first = Read::yaml(&["multi_basic.yaml"])

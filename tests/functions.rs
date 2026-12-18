@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock};
 
 use dbdcx::arrow_array::cast::AsArray;
 use dbdcx::arrow_array::types::{Date32Type, Float64Type, Int16Type, Int64Type};
-use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch, StringArray, new_null_array};
+use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch, StringArray};
 use dbdcx::arrow_ipc::writer::StreamWriter;
 use dbdcx::arrow_schema::{DataType, Field, Schema};
 use dbdcx_driver::{Argument, Call, Extension, Kind, Output};
@@ -15,8 +15,17 @@ static YAML: LazyLock<Extension> = LazyLock::new(|| {
     Extension::load_file(path).unwrap()
 });
 
-/// A scalar function of a column of texts, and of constants after it; NULL is None.
+/// A scalar function of a column of texts, and of text constants after it; NULL is None.
 fn call(function: &str, column: &[Option<&str>], constants: &[Option<&str>]) -> Result<Vec<String>, String> {
+    let constants = constants.iter().map(|constant| match constant {
+        Some(text) => Argument::Text((*text).into()),
+        None => Argument::Null,
+    });
+    call_with(function, column, constants.collect())
+}
+
+/// A scalar function of a column of texts, and of constants after it.
+fn call_with(function: &str, column: &[Option<&str>], constants: Vec<Argument>) -> Result<Vec<String>, String> {
     let values: ArrayRef = Arc::new(StringArray::from(column.to_vec()));
     let schema = Arc::new(Schema::new(vec![Field::new("yaml", DataType::Utf8, true)]));
     let batch = RecordBatch::try_new(schema.clone(), vec![values]).unwrap();
@@ -27,12 +36,7 @@ fn call(function: &str, column: &[Option<&str>], constants: &[Option<&str>]) -> 
     drop(writer);
     let mut call = Call::new(Kind::Scalar, function);
     call.arguments.push(Argument::Input(stream));
-    for constant in constants {
-        call.arguments.push(match constant {
-            Some(text) => Argument::Text((*text).into()),
-            None => Argument::Constant(new_null_array(&DataType::Utf8, 1)),
-        });
-    }
+    call.arguments.extend(constants);
     let output = YAML.run(&call, &()).map_err(|e| e.0)?;
     let mut results = vec![];
     for batch in output.batches().unwrap() {
@@ -73,9 +77,15 @@ fn value(column: &ArrayRef, row: usize) -> String {
 
 /// A table function of texts.
 fn table(function: &str, arguments: &[&str]) -> Result<Output, String> {
+    table_with(
+        function,
+        arguments.iter().map(|text| Argument::Text((*text).into())).collect(),
+    )
+}
+
+fn table_with(function: &str, arguments: Vec<Argument>) -> Result<Output, String> {
     let mut call = Call::new(Kind::Table, function);
-    call.arguments
-        .extend(arguments.iter().map(|text| Argument::Text((*text).into())));
+    call.arguments = arguments;
     YAML.run(&call, &()).map_err(|e| e.0)
 }
 
@@ -322,6 +332,21 @@ fn formatting() {
     assert_eq!(block, "name: John\nitems:\n  - 1\n  - 2\n  - 3");
     let indented = call("format_yaml", &[Some("{a: {b: 1}}")], &[Some("block"), None]).unwrap();
     assert_eq!(indented, ["a:\n  b: 1"]);
+    let options = vec![Argument::Text("block".into()), Argument::Null, Argument::Integer(4)];
+    let indented = call_with("format_yaml", &[Some("{a: {b: 1}}")], options).unwrap();
+    assert_eq!(indented, ["a:\n    b: 1"]);
+    let options = vec![Argument::Null, Argument::Null, Argument::Integer(11)];
+    let message = call_with("format_yaml", &[Some("a")], options).unwrap_err();
+    assert!(
+        message.contains("Invalid YAML indent '11'. Must be between 1 and 10."),
+        "{message}"
+    );
+    let options = vec![Argument::Null, Argument::Null, Argument::Text("4".into())];
+    let message = call_with("format_yaml", &[Some("a")], options).unwrap_err();
+    assert!(
+        message.contains("argument 4 of format_yaml, indent, is Utf8 and not Int64"),
+        "{message}"
+    );
     assert_eq!(one("format_yaml", "hello", &[Some("block")]), "hello");
     assert_eq!(
         one("format_yaml", "text: \"a\\nb\"", &[Some("block")]),
@@ -348,7 +373,7 @@ fn parse_yaml_rows() {
     let documents = "---\nname: John\nage: 30\n---\nname: Jane\nage: 25";
     assert_eq!(rows(&table("parse_yaml", &[documents]).unwrap()).len(), 2);
     assert_eq!(
-        rows(&table("parse_yaml", &[documents, "false"]).unwrap()),
+        rows(&table("parse_yaml", &[documents, "first"]).unwrap()),
         [["John", "30"]]
     );
     let sequence = "- name: Alice\n  score: 95\n- name: Bob\n  score: 87";
@@ -356,8 +381,26 @@ fn parse_yaml_rows() {
         rows(&table("parse_yaml", &[sequence]).unwrap()),
         [["Alice", "95"], ["Bob", "87"]]
     );
-    let kept = table("parse_yaml", &["[{a: 1}, {a: 2}]", "rows", "false"]).unwrap();
+    let arguments = vec![
+        Argument::Text("[{a: 1}, {a: 2}]".into()),
+        Argument::Null,
+        Argument::Boolean(false),
+    ];
+    let kept = table_with("parse_yaml", arguments).unwrap();
     assert_eq!(rows(&kept).len(), 1);
+    let arguments = vec![
+        Argument::Text("a: 1".into()),
+        Argument::Null,
+        Argument::Text("false".into()),
+    ];
+    let error = table_with("parse_yaml", arguments).unwrap_err();
+    assert!(
+        error.contains("argument 3 of parse_yaml, expand_root_sequence, is Utf8 and not Boolean"),
+        "{error}"
+    );
+    let arguments = vec![Argument::Text("a: 1".into()), Argument::Text("false".into())];
+    let error = table_with("parse_yaml", arguments).unwrap_err();
+    assert!(error.contains("Invalid multi_document mode 'false'"), "{error}");
     let nested = table("parse_yaml", &["name: John\naddress:\n  city: NYC\n  zip: 10001"]).unwrap();
     assert_eq!(rows(&nested), [["John", r#"{"city":"NYC","zip":10001}"#]]);
     assert_eq!(rows(&table("parse_yaml", &[""]).unwrap()).len(), 0);
@@ -407,8 +450,7 @@ fn parse_yaml_rows() {
     );
 
     let mut null = Call::new(Kind::Table, "parse_yaml");
-    null.arguments
-        .push(Argument::Constant(new_null_array(&DataType::Utf8, 1)));
+    null.arguments.push(Argument::Null);
     assert!(
         YAML.run(&null, &())
             .unwrap_err()
