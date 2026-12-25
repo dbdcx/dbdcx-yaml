@@ -228,7 +228,7 @@ fn maps_are_rows_and_keys_are_columns() {
 
     // A nested map is JSON
     let output = Read::yaml(&["nested.yaml"]).run().unwrap();
-    assert_eq!(output.run.description.types, [Some("JSON".to_owned())]);
+    assert_eq!(output.schema().field(0).metadata()["dbdcx:type"], "JSON");
     let table = Table::new(&output);
     assert_eq!(
         table.column("person"),
@@ -482,7 +482,7 @@ fn multi_document_modes() {
         .with(&[(MULTI_DOCUMENT, Text("list"))])
         .run()
         .unwrap();
-    assert_eq!(list.run.description.types, [Some("JSON".to_owned())]);
+    assert_eq!(list.schema().field(0).metadata()["dbdcx:type"], "JSON");
     let table = Table::new(&list);
     assert_eq!(table.columns, ["documents"]);
     let documents = r#"[{"id":1,"name":"John"},{"id":2,"name":"Jane"},{"id":3,"name":"Bob"}]"#;
@@ -611,7 +611,7 @@ fn objects_are_one_column() {
     let objects = Read::new("read_yaml_objects", sources(&["multi_basic.yaml"]))
         .run()
         .unwrap();
-    assert_eq!(objects.run.description.types, [Some("JSON".to_owned())]);
+    assert_eq!(objects.schema().field(0).metadata()["dbdcx:type"], "JSON");
     let table = Table::new(&objects);
     let documents = [
         r#"{"id":1,"name":"John"}"#,

@@ -18,7 +18,7 @@ mod source;
 
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
-use dbdcx::functions::{Description, Function, HostContext, Metadata, Scheduler, Task, Unit, Worker};
+use dbdcx::functions::{Description, Function, HostContext, Metadata, RunContext, TableWork, Unit, Worker};
 use dbdcx::runtime::external_sources::ExternalSource;
 use dbdcx::runtime::logging::{self, Level};
 use serde::Serialize;
@@ -128,13 +128,13 @@ impl Function for ReadFiles {
         describe(&plan.columns, plan_data(&plan)?)
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<Plan>(metadata)?.rows);
-        let task = Task::new(read_files)
+        let task = TableWork::new(read_files)
             .constant_state(metadata.bytes())
             .consumes_morsel_list(file_morsels(metadata)?)
             .produces_output();
-        scheduler.schedule_task(task).await?;
+        scheduler.yield_work(task).await?;
         Ok(())
     }
 }
@@ -198,10 +198,12 @@ impl Function for ParseYaml {
         describe(&plan.columns, plan_data(&plan)?)
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<Plan>(metadata)?.rows);
-        let task = Task::new(parse_text).constant_state(metadata.bytes()).produces_output();
-        scheduler.schedule_task(task).await?;
+        let task = TableWork::new(parse_text)
+            .constant_state(metadata.bytes())
+            .produces_output();
+        scheduler.yield_work(task).await?;
         Ok(())
     }
 }
@@ -247,13 +249,13 @@ impl Function for ReadYamlFrontmatter {
         describe(&plan.columns, plan_data(&plan)?)
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<frontmatter::Plan>(metadata)?.rows);
-        let task = Task::new(read_frontmatter)
+        let task = TableWork::new(read_frontmatter)
             .constant_state(metadata.bytes())
             .consumes_morsel_list(file_morsels(metadata)?)
             .produces_output();
-        scheduler.schedule_task(task).await?;
+        scheduler.yield_work(task).await?;
         Ok(())
     }
 }
@@ -341,10 +343,12 @@ impl Function for Unnest {
         describe(&Self::columns(metadata), plan_data(&rows)?)
     }
 
-    async fn run(metadata: &Metadata, scheduler: &mut Scheduler) -> Result<(), Error> {
+    async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<u64>(metadata)?);
-        let task = Task::new(unnest).constant_state(metadata.bytes()).produces_output();
-        scheduler.schedule_task(task).await?;
+        let task = TableWork::new(unnest)
+            .constant_state(metadata.bytes())
+            .produces_output();
+        scheduler.yield_work(task).await?;
         Ok(())
     }
 }

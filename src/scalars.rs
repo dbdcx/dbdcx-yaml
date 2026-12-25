@@ -14,7 +14,10 @@ use dbdcx::arrow_array::types::Int64Type;
 use dbdcx::arrow_array::{Array, ArrayRef, RecordBatch};
 use dbdcx::arrow_buffer::Buffer;
 use dbdcx::arrow_schema::{DataType, Field, Schema};
-use dbdcx::functions::{Description, HostContext, Metadata, Reporter, ScalarFunction, read_batch};
+use dbdcx::functions::{
+    Description, HostContext, Metadata, Reporter, ScalarFunction, ScalarRunContext, ScalarWork, ScalarWorker,
+    read_batch,
+};
 use dbdcx::schemas::functions::ArgumentSource;
 
 use crate::emit::{self, Multiline, Style};
@@ -87,11 +90,24 @@ impl<F: Yaml> ScalarFunction for Evaluator<F> {
         Description::from_schema(&Schema::new(vec![result]))
     }
 
-    async fn prepare_evaluator(metadata: &Metadata, _: &Buffer, _: &HostContext) -> Result<Self, Error> {
-        Ok(Self {
-            arguments: Arguments::new(metadata)?,
+    async fn run(metadata: &Metadata, cx: &mut ScalarRunContext<'_>) -> Result<(), Error> {
+        cx.yield_work(ScalarWork::new(Self::worker).constant_state(metadata.bytes()))
+            .await?;
+        Ok(())
+    }
+}
+
+impl<F: Yaml> Evaluator<F> {
+    async fn worker(state: &Buffer, worker: &mut ScalarWorker<'_>) -> Result<Vec<u8>, Error> {
+        let metadata = Metadata::parse(state.to_vec())?;
+        let mut evaluator = Self {
+            arguments: Arguments::new(&metadata)?,
             function: PhantomData,
-        })
+        };
+        worker
+            .map_batches(async |batch, cx| evaluator.evaluate(batch, cx).await)
+            .await?;
+        Ok(Vec::new())
     }
 
     async fn evaluate(&mut self, batch: &RecordBatch, cx: &mut Reporter) -> Result<ArrayRef, Error> {
