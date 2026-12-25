@@ -1,0 +1,22 @@
+query tsv NN
+SELECT * FROM read_yaml(ARRAY['${files}/a.yaml', '${files}/b.yaml']) ORDER BY name
+----
+Ada	36
+Grace	85
+
+query N
+SELECT yaml_extract_string(config, '$.server.host')
+FROM (VALUES ('server: {host: db1, port: 5432}'), (NULL)) AS t(config)
+ORDER BY 1 NULLS LAST
+----
+db1
+NULL
+
+query tsv NN
+SELECT yaml_to_json(text) ->> 'name', json_to_yaml(yaml_to_json(text))
+FROM (VALUES ('name: Grace')) AS t(text)
+----
+Grace	{name: Grace}
+
+statement error 22000 user
+SELECT yaml(text) FROM (VALUES ('invalid: [unclosed')) AS t(text)

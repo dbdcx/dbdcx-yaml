@@ -75,9 +75,9 @@ dbdcx_browser_test(
 # SQL on the extension in Hyper: hyper_test_chromium
 dbdcx_hyper_test(
     name = "hyper_test",
-    srcs = ["tests/hyper.mjs"],
+    srcs = glob(["tests/hyper/*.test"]),
+    data = glob(["tests/hyper/*.yaml"]),
     extension = ":yaml",
-    server = ":server",
 )
 
 # Not the default `**`, which follows the bazel-* links at the root
