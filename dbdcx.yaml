@@ -4,7 +4,7 @@ description: >
   Reads YAML files into tables, with the types of their columns inferred, and queries YAML texts: extracts values by
   path, converts YAML to JSON and back, and formats it. A port of the yaml extension of DuckDB by Teague Sterling. The
   files are external sources: the database reads them with its own credentials.
-version: 0.0.5
+version: 0.0.6
 logo:
   light_theme: logo/light.svg
   dark_theme: logo/dark.svg
