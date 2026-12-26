@@ -1,11 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <g fill="none" stroke="#7C3AED" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="8" y="6" width="48" height="52" rx="6"/>
-    <path d="M17 18h12M25 28h6M38 28h8M25 38h4M36 38h10M17 48h18"/>
-  </g>
-  <g fill="#7C3AED">
-    <circle cx="34" cy="18" r="2"/>
-    <circle cx="21" cy="28" r="2"/>
-    <circle cx="21" cy="38" r="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -36.68 544 544" width="64" height="64">
+  <!-- The logo of YAML, https://commons.wikimedia.org/wiki/File:Official_YAML_Logo.svg, in the public domain -->
+  <g>
+    <polygon points="235.793 0 143.978 137.674 143.978 224.949 87.702 224.949 87.702 137.674 0 0 63.25 0 119.018 88.646 175.243 0 235.793 0 235.793 0" fill="#000000"/>
+    <path d="M330.294,175.451h-101.861l-20.717,50.024h-45.106l95.38,-224.949h46.137l91.51,224.949h-48.2l-17.144,-50.024zm-16.92,-44.911l-31.226,-82.55l-34.837,82.55h66.063z" fill="#CB171E"/>
+    <polygon points="87.701 250.177 87.701 470.647 135.004 470.647 135.004 318.569 184.509 420.789 221.743 420.789 272.939 314.976 272.939 470.602 318.318 470.602 318.318 250.177 256.358 250.177 201.381 349.883 149.021 250.177 87.701 250.177 87.701 250.177" fill="#000000"/>
+    <polygon points="512 422.735 395.638 422.735 395.638 250.125 347.442 250.125 347.442 469.647 512 469.647 512 422.737 512 422.735" fill="#000000"/>
   </g>
 </svg>

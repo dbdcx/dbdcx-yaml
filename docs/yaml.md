@@ -244,3 +244,5 @@ Afterwards push the SDK, update the commit in the three files and test without t
 The functions, their behavior and the files of the tests come from duckdb_yaml, MIT License, Copyright (c) 2024-2026
 Teague Sterling, whose license is in [LICENSE-duckdb_yaml](../LICENSE-duckdb_yaml). The files that translate its code or
 copy its tests say so at their top.
+
+The logo is [that of YAML](https://commons.wikimedia.org/wiki/File:Official_YAML_Logo.svg), in the public domain.
