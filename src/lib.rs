@@ -18,7 +18,7 @@ mod source;
 
 use dbdcx::Error;
 use dbdcx::arrow_buffer::Buffer;
-use dbdcx::functions::{Description, Function, HostContext, Metadata, RunContext, TableWork, Unit, Worker};
+use dbdcx::functions::{Description, Function, HostContext, Metadata, RunContext, Unit, Work, Worker};
 use dbdcx::runtime::external_sources::ExternalSource;
 use dbdcx::runtime::logging::{self, Level};
 use serde::Serialize;
@@ -130,7 +130,7 @@ impl Function for ReadFiles {
 
     async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<Plan>(metadata)?.rows);
-        let task = TableWork::new(read_files)
+        let task = Work::new(read_files)
             .constant_state(metadata.bytes())
             .consumes_morsel_list(file_morsels(metadata)?)
             .produces_output();
@@ -200,9 +200,7 @@ impl Function for ParseYaml {
 
     async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<Plan>(metadata)?.rows);
-        let task = TableWork::new(parse_text)
-            .constant_state(metadata.bytes())
-            .produces_output();
+        let task = Work::new(parse_text).constant_state(metadata.bytes()).produces_output();
         scheduler.yield_work(task).await?;
         Ok(())
     }
@@ -251,7 +249,7 @@ impl Function for ReadYamlFrontmatter {
 
     async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<frontmatter::Plan>(metadata)?.rows);
-        let task = TableWork::new(read_frontmatter)
+        let task = Work::new(read_frontmatter)
             .constant_state(metadata.bytes())
             .consumes_morsel_list(file_morsels(metadata)?)
             .produces_output();
@@ -345,9 +343,7 @@ impl Function for Unnest {
 
     async fn run(metadata: &Metadata, scheduler: &mut RunContext) -> Result<(), Error> {
         scheduler.estimate(plan::<u64>(metadata)?);
-        let task = TableWork::new(unnest)
-            .constant_state(metadata.bytes())
-            .produces_output();
+        let task = Work::new(unnest).constant_state(metadata.bytes()).produces_output();
         scheduler.yield_work(task).await?;
         Ok(())
     }
