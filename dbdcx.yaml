@@ -19,45 +19,72 @@ functions:
     parameters:
       - name: source
         kind: external_source
+        description: >
+          One or more files. How to write them depends on the database, e.g. s3_location('s3://bucket/config.yaml').
       - name: auto_detect
         type: bool
         optional: true
+        description: Whether the types of the columns are inferred. If false, they are Varchar. Without it, true.
       - name: columns
         type: varchar
         optional: true
+        description: >
+          The types of columns as a YAML or JSON map, e.g. {id: BIGINT, tags: "VARCHAR[]"}. The types of the others
+          are inferred.
       - name: records
         type: varchar
         optional: true
+        description: >
+          The dotted path to a sequence of maps, which are the rows, e.g. data.items. Without it, the documents are
+          the rows.
       - name: multi_document
         type: varchar
         optional: true
+        description: >
+          What the documents of a file are: rows for a row each, first for only the first one, frontmatter if the
+          first one is metadata of the others, or list for one row with all of them. Without it, rows.
       - name: expand_root_sequence
         type: bool
         optional: true
+        description: Whether the items of a sequence at the root are rows. Without it, true.
       - name: ignore_errors
         type: bool
         optional: true
+        description: >
+          Whether files that cannot be read are skipped, and values that do not fit their column are NULL, instead of
+          an error. Without it, false.
       - name: compression
         type: varchar
         optional: true
+        description: gzip, zstd, none, or auto for that of the extension of the path, .gz or .zst. Without it, auto.
       - name: maximum_object_size
         type: bigint
         optional: true
+        description: The most bytes of a file, after decompression. Without it, 16 MiB.
       - name: strip_document_suffixes
         type: bool
         optional: true
+        description: >
+          Whether words after the tag and the anchor of --- lines are removed, e.g. stripped in files of Unity.
+          Without it, true.
       - name: frontmatter_as_columns
         type: bool
         optional: true
+        description: >
+          With multi_document frontmatter, whether each key of the first document is a column meta_<key>. If false, it
+          is one column frontmatter. Without it, true.
       - name: list_column_name
         type: varchar
         optional: true
+        description: With multi_document list, the name of the column. Without it, documents.
       - name: sample_size
         type: bigint
         optional: true
+        description: How many rows decide the columns, or -1 for all. Without it, 20480.
       - name: maximum_sample_files
         type: bigint
         optional: true
+        description: How many files the sample is taken from, or -1 for all. Without it, 32.
 
   - name: read_yaml_objects
     kind: table
@@ -66,30 +93,44 @@ functions:
     parameters:
       - name: source
         kind: external_source
+        description: >
+          One or more files. How to write them depends on the database, e.g. s3_location('s3://bucket/config.yaml').
       - name: auto_detect
         type: bool
         optional: true
+        description: Whether the type of the column is inferred. If false, it is Varchar. Without it, true.
       - name: ignore_errors
         type: bool
         optional: true
+        description: Whether files that cannot be read are skipped instead of an error. Without it, false.
       - name: compression
         type: varchar
         optional: true
+        description: gzip, zstd, none, or auto for that of the extension of the path, .gz or .zst. Without it, auto.
       - name: maximum_object_size
         type: bigint
         optional: true
+        description: The most bytes of a file, after decompression. Without it, 16 MiB.
       - name: multi_document
         type: varchar
         optional: true
+        description: >
+          What the documents of a file are: rows for a row each, first for only the first one, frontmatter if the
+          first one is metadata of the others, or list for one row with all of them. Without it, rows.
       - name: sample_size
         type: bigint
         optional: true
+        description: How many documents decide the type of the column, or -1 for all. Without it, 20480.
       - name: maximum_sample_files
         type: bigint
         optional: true
+        description: How many files the sample is taken from, or -1 for all. Without it, 32.
       - name: strip_document_suffixes
         type: bool
         optional: true
+        description: >
+          Whether words after the tag and the anchor of --- lines are removed, e.g. stripped in files of Unity.
+          Without it, true.
 
   - name: read_yaml_frontmatter
     kind: table
@@ -99,15 +140,22 @@ functions:
     parameters:
       - name: source
         kind: external_source
+        description: >
+          One or more files. How to write them depends on the database, e.g. s3_location('s3://bucket/post.md').
       - name: as_yaml_objects
         type: bool
         optional: true
+        description: >
+          Whether the frontmatter is one column, frontmatter, with its text as it is, instead of a column for each
+          key. Without it, false.
       - name: content
         type: bool
         optional: true
+        description: Whether the column content has the text after the frontmatter. Without it, false.
       - name: filename
         type: bool
         optional: true
+        description: Whether the first column, filename, has the path of the file. Without it, false.
 
   - name: parse_yaml
     kind: table
@@ -115,12 +163,17 @@ functions:
     parameters:
       - name: yaml_string
         type: varchar
+        description: The YAML text.
       - name: multi_document
         type: varchar
         optional: true
+        description: >
+          What the documents of a file are: rows for a row each, first for only the first one, frontmatter if the
+          first one is metadata of the others, or list for one row with all of them. Without it, rows.
       - name: expand_root_sequence
         type: bool
         optional: true
+        description: Whether the items of a sequence at the root are rows. Without it, true.
 
   - name: yaml_each
     kind: table
@@ -128,6 +181,7 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
 
   - name: yaml_array_elements
     kind: table
@@ -135,6 +189,7 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
 
   - name: yaml
     kind: scalar
@@ -142,6 +197,7 @@ functions:
     parameters:
       - name: yaml_str
         type: varchar
+        description: The YAML text.
     returns: varchar
 
   - name: yaml_valid
@@ -150,6 +206,7 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
     returns: bool
 
   - name: yaml_type
@@ -158,9 +215,11 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
         optional: true
+        description: The path of a value, e.g. $.a.b[0]. Without it, the document.
     returns: varchar
 
   - name: yaml_extract
@@ -169,8 +228,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: varchar
 
   - name: yaml_extract_path
@@ -179,8 +240,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: varchar
 
   - name: yaml_extract_string
@@ -191,8 +254,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: varchar
 
   - name: yaml_extract_path_text
@@ -201,8 +266,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: varchar
 
   - name: yaml_value
@@ -211,8 +278,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: varchar
 
   - name: yaml_exists
@@ -221,8 +290,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
+        description: The path of a value, e.g. $.a.b[0].
     returns: bool
 
   - name: yaml_keys
@@ -231,9 +302,11 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
         optional: true
+        description: The path of a value, e.g. $.a.b[0]. Without it, the document.
     returns:
       name: array
       element: varchar
@@ -244,9 +317,11 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: path
         type: varchar
         optional: true
+        description: The path of a value, e.g. $.a.b[0]. Without it, the document.
     returns: bigint
 
   - name: yaml_structure
@@ -255,6 +330,7 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
     returns: json
 
   - name: yaml_contains
@@ -264,8 +340,10 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: needle
         type: varchar
+        description: The YAML that the first one has to contain.
     returns: bool
 
   - name: yaml_merge_patch
@@ -274,8 +352,10 @@ functions:
     parameters:
       - name: target
         type: varchar
+        description: The YAML to change.
       - name: patch
         type: varchar
+        description: The YAML with the changes. A null removes its key.
     returns: varchar
 
   - name: yaml_to_json
@@ -284,6 +364,7 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
     returns: json
 
   - name: json_to_yaml
@@ -292,6 +373,7 @@ functions:
     parameters:
       - name: json
         type: json
+        description: The JSON.
     returns: varchar
 
   - name: format_yaml
@@ -302,15 +384,19 @@ functions:
     parameters:
       - name: yaml
         type: varchar
+        description: The YAML text.
       - name: style
         type: varchar
         optional: true
+        description: flow or block. Without it, flow.
       - name: multiline
         type: varchar
         optional: true
+        description: "How strings of several lines are written: auto, literal or quoted. Without it, auto."
       - name: indent
         type: bigint
         optional: true
+        description: The indentation, from 1 to 10. Without it, 2.
     returns: varchar
 
 examples:
