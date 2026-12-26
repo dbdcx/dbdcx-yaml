@@ -170,7 +170,7 @@ async fn read_file(file: &ExternalSource, plan: &Plan, options: &Options, worker
     while let Some(batch) = converter.next_batch()? {
         rows += batch.num_rows();
         worker.progress(batch.num_rows() as u64);
-        worker.emit_rows(&batch).await?;
+        worker.yield_rows(&batch).await?;
     }
     log(Level::Trace, "file-read", json!({"file": file.path, "rows": rows}));
     Ok(())
@@ -214,7 +214,7 @@ async fn parse_text(metadata: &Buffer, worker: &mut Worker) -> Result<Vec<u8>, E
     let mut converter = Converter::new(&plan, &options, documents)?;
     while let Some(batch) = converter.next_batch()? {
         worker.progress(batch.num_rows() as u64);
-        worker.emit_rows(&batch).await?;
+        worker.yield_rows(&batch).await?;
     }
     Ok(Vec::new())
 }
@@ -287,7 +287,7 @@ async fn emit(batch: &mut BatchBuilder, worker: &mut Worker) -> Result<(), Error
     if batch.rows() > 0 {
         let output = batch.finish()?;
         worker.progress(output.num_rows() as u64);
-        worker.emit_rows(&output).await?;
+        worker.yield_rows(&output).await?;
     }
     Ok(())
 }
